@@ -105,8 +105,8 @@ thiserror = "2"
 async-trait = "0.1"
 
 # Allocator — musl's malloc fragments under crypto workloads; jemalloc matches Go.
-tikv-jemallocator = "0.6"
-tikv-jemalloc-sys = "0.6"
+# Linux only (see the target table at the bottom): Windows/Android keep the
+# system allocator so a cross build needs no jemalloc C toolchain.
 
 # Misc
 percent-encoding = "2"
@@ -126,8 +126,14 @@ smoltcp = { version = "0.12", default-features = false, features = ["std", "prot
 
 # Linux-specific
 [target.'cfg(target_os = "linux")'.dependencies]
+tikv-jemallocator = "0.6"
+tikv-jemalloc-sys = "0.6"
 rtnetlink = "0.14"
 netlink-sys = "0.8"
+nix = { version = "0.30", features = ["net", "ioctl", "socket", "fs", "uio", "resource"] }
+
+# Android shares the unix code paths (nix) but not the Linux-only ones.
+[target.'cfg(target_os = "android")'.dependencies]
 nix = { version = "0.30", features = ["net", "ioctl", "socket", "fs", "uio", "resource"] }
 
 [dev-dependencies]

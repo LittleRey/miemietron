@@ -1,10 +1,13 @@
 // jemalloc — musl's allocator fragments under high-churn crypto workloads.
+// Linux builds only; Windows/Android keep the system allocator.
+#[cfg(target_os = "linux")]
 #[global_allocator]
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 use anyhow::Result;
 use clap::Parser;
 use futures_util::future::join_all;
+#[cfg(unix)]
 use nix::sys::resource::{getrlimit, setrlimit, Resource};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -563,10 +566,13 @@ impl AppState {
 ///
 /// mihomo compat: executor.go ApplyConfig, `runtime.GC()`.
 fn release_memory() {
-    // 4096 stands for all arenas (MALLCTL_ARENAS_ALL).
-    let name = c"arena.4096.purge".as_ptr();
-    let null = std::ptr::null_mut();
-    unsafe { tikv_jemalloc_sys::mallctl(name, null, null.cast(), null, 0) };
+    #[cfg(target_os = "linux")]
+    {
+        // 4096 stands for all arenas (MALLCTL_ARENAS_ALL).
+        let name = c"arena.4096.purge".as_ptr();
+        let null = std::ptr::null_mut();
+        unsafe { tikv_jemalloc_sys::mallctl(name, null, null.cast(), null, 0) };
+    }
 }
 
 fn main() -> std::io::Result<()> {
@@ -596,6 +602,7 @@ fn main() -> std::io::Result<()> {
         }
     }
 
+    #[cfg(unix)]
     let _ = allow_open_files();
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -613,6 +620,7 @@ fn main() -> std::io::Result<()> {
 /// takes two, and shells tend to start programs with 1024.
 ///
 /// mihomo compat: Go's os package does that to every program (os/rlimit.go).
+#[cfg(unix)]
 fn allow_open_files() -> nix::Result<()> {
     let (_, most) = getrlimit(Resource::RLIMIT_NOFILE)?;
     setrlimit(Resource::RLIMIT_NOFILE, most, most)
@@ -850,6 +858,7 @@ impl Engine {
         // external-controller-unix / --ext-ctl-unix. mihomo compat:
         // `hub/route/server.go::startUnix` — relative paths resolve against
         // the home dir (`C.Path.Resolve`).
+        #[cfg(unix)]
         if let Some(path) = &config.external_controller_unix {
             let path = app.home_dir.join(path);
             tasks.spawn(async move {
