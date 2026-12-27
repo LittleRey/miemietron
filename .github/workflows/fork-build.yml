@@ -50,7 +50,7 @@ jobs:
           Get-FileHash "miemietron-windows-x64.exe" -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash.ToLower())  miemietron-windows-x64.exe" } |
             Set-Content "miemietron-windows-x64.exe.sha256" -Encoding ascii
-          & "miemietron-windows-x64.exe" -v
+          & ".\miemietron-windows-x64.exe" -v
 
       - name: Upload binary
         uses: actions/upload-artifact@v4
