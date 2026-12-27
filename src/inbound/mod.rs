@@ -6,6 +6,7 @@
 //! rule-matching and proxying.
 
 mod http;
+#[cfg(not(windows))]
 mod redir;
 mod socks;
 
@@ -148,6 +149,7 @@ impl Listener {
             Self::Http | Self::Socks | Self::Mixed => self.run_proxy(addr, conn_manager).await,
             // mihomo compat: listener.go ReCreateRedir and ReCreateTProxy —
             // TPROXY datagrams are taken on either port.
+            #[cfg(not(windows))]
             Self::Redir | Self::Tproxy => {
                 let datagrams = async {
                     let listener = tun::run_tproxy_udp_listener(addr, conn_manager.clone());
@@ -162,6 +164,12 @@ impl Listener {
                     _ => try_join!(redir::run_tproxy(addr, conn_manager), datagrams)?,
                 };
                 Ok(())
+            }
+            // redir/tproxy depend on Linux socket options; Windows has no path.
+            #[cfg(windows)]
+            Self::Redir | Self::Tproxy => {
+                let _ = conn_manager;
+                anyhow::bail!("{} listener is not supported on Windows", self.label())
             }
         }
     }

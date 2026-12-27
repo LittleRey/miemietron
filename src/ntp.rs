@@ -187,6 +187,7 @@ async fn exchange(state: &AppState, config: &NtpConfig) -> Result<Response> {
 }
 
 /// mihomo compat: `setSystemTime` (`ntp/ntp/time_unix.go`).
+#[cfg(unix)]
 fn set_system_time(unix_nanos: i128) -> std::io::Result<()> {
     let time = libc::timeval {
         tv_sec: unix_nanos.div_euclid(1_000_000_000) as _,
@@ -198,6 +199,16 @@ fn set_system_time(unix_nanos: i128) -> std::io::Result<()> {
         0 => Ok(()),
         _ => Err(std::io::Error::last_os_error()),
     }
+}
+
+/// Windows keeps the NTP offset for protocol timestamps only; writing the OS
+/// clock needs the Win32 `SetSystemTime` API, which this port does not call.
+#[cfg(not(unix))]
+fn set_system_time(_unix_nanos: i128) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "write-to-system is not supported on Windows in this fork",
+    ))
 }
 
 /// A duration the way Go's `time.Duration` prints it, as in mihomo's log.

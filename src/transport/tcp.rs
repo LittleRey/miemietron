@@ -11,6 +11,7 @@ use parking_lot::{Mutex, RwLock};
 use socket2::{Domain, Protocol, SockRef, Socket, TcpKeepalive, Type};
 use tokio::net::{TcpStream, UdpSocket};
 
+#[cfg(target_os = "linux")]
 use super::egress::Finder;
 use crate::common::addr::is_global_unicast;
 use crate::config::MiemieConfig;
@@ -58,7 +59,13 @@ static SETTINGS: RwLock<Settings> = RwLock::new(Settings {
 /// `auto-detect-interface`. Sockets without a configured interface are bound to
 /// the one it finds, so that the proxy's own traffic bypasses the TUN; this is
 /// how mihomo avoids routing loops, NOT via a firewall mark on our sockets.
+#[cfg(target_os = "linux")]
 static FINDER: Mutex<Option<Finder>> = Mutex::new(None);
+
+/// Non-Linux builds have no interface finder (no TUN to bypass), so the slot
+/// stays empty and egress `set_egress` is a no-op there.
+#[cfg(not(target_os = "linux"))]
+static FINDER: Mutex<Option<()>> = Mutex::new(None);
 
 /// Take the socket settings over from a config.
 pub fn configure(config: &MiemieConfig) {
@@ -107,7 +114,15 @@ pub fn set_tcp_concurrent(enabled: bool) {
 /// From now on find out which interface leads to a destination, other than the
 /// TUN called `name`. Without one there is nothing to stay clear of.
 pub fn bypass_tun(name: Option<&str>) {
-    *FINDER.lock() = name.map(Finder::new);
+    #[cfg(target_os = "linux")]
+    {
+        *FINDER.lock() = name.map(Finder::new);
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = name;
+        *FINDER.lock() = None;
+    }
 }
 
 /// The interface sockets that don't name one themselves leave through, unless
@@ -115,7 +130,14 @@ pub fn bypass_tun(name: Option<&str>) {
 ///
 /// mihomo compat: dialer.go dialContext — `DefaultInterface`, then the finder.
 pub fn default_interface() -> Option<String> {
-    configured_interface().or_else(|| FINDER.lock().as_mut()?.default_interface())
+    #[cfg(target_os = "linux")]
+    {
+        configured_interface().or_else(|| FINDER.lock().as_mut()?.default_interface())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        configured_interface()
+    }
 }
 
 /// Options for an outbound socket, set per proxy.
@@ -340,12 +362,14 @@ fn set_keep_alive(socket: &Socket, keep_alive: KeepAlive) -> io::Result<()> {
     if !keep_alive.enabled {
         return socket.set_keepalive(false);
     }
-    socket.set_tcp_keepalive(
-        &TcpKeepalive::new()
-            .with_time(keep_alive.idle)
-            .with_interval(keep_alive.interval)
-            .with_retries(KEEP_ALIVE_PROBES),
-    )
+    let ka = TcpKeepalive::new()
+        .with_time(keep_alive.idle)
+        .with_interval(keep_alive.interval);
+    // socket2 only implements the retry count on Unix (TCP_KEEPCNT); Windows
+    // keeps the OS default, so the builder is left without `with_retries`.
+    #[cfg(unix)]
+    let ka = ka.with_retries(KEEP_ALIVE_PROBES);
+    socket.set_tcp_keepalive(&ka)
 }
 
 #[cfg(test)]

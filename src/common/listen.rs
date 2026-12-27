@@ -1,11 +1,15 @@
 //! Sockets to listen on.
 
-use std::io::{self, IoSlice, IoSliceMut};
+use std::io;
+#[cfg(unix)]
+use std::io::{IoSlice, IoSliceMut};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
 use std::time::Duration;
 
 use anyhow::{anyhow, Result};
+#[cfg(unix)]
 use nix::sys::socket::{
     recvmsg, sendmsg, setsockopt, sockopt, ControlMessage, ControlMessageOwned, MsgFlags,
     SockaddrStorage,
@@ -92,26 +96,31 @@ fn bind(mut addr: SocketAddr, kind: Type) -> io::Result<Socket> {
     Ok(socket)
 }
 
+#[cfg(unix)]
 /// A UDP socket whose replies leave from the address the client asked. The
 /// kernel would take the one that the route to the client prefers, and what
 /// comes from another address than the one asked is dropped by the client, or
 /// by the NAT that redirected its query to us.
 ///
 /// mihomo compat: github.com/miekg/dns udp.go `correctSource`.
+#[cfg(unix)]
 pub struct UdpServer(UdpSocket);
 
 /// Who sent a datagram, and the address it was sent to.
+#[cfg(unix)]
 pub struct Exchange {
     client: SockaddrStorage,
     asked: Option<Asked>,
 }
 
+#[cfg(unix)]
 enum Asked {
     V4(libc::in_pktinfo),
     /// Also of an IPv4 client, if the socket serves both families.
     V6(libc::in6_pktinfo),
 }
 
+#[cfg(unix)]
 impl UdpServer {
     pub fn bind(addr: SocketAddr) -> io::Result<Self> {
         Self::new(udp(addr)?)
@@ -166,6 +175,45 @@ impl UdpServer {
         self.0.async_io(Interest::WRITABLE, send).await
     }
 }
+
+
+/// Windows variant: plain `recv_from` / `send_to`. The Unix version uses
+/// `recvmsg` ancillary data (IP_PKTINFO) to answer from the address the client
+/// asked; winsock has no equivalent portable API, so replies leave from the
+/// socket's bound address.
+#[cfg(windows)]
+pub struct UdpServer(UdpSocket);
+
+#[cfg(windows)]
+pub struct Exchange {
+    client: SocketAddr,
+}
+
+#[cfg(windows)]
+impl UdpServer {
+    pub fn bind(addr: SocketAddr) -> io::Result<Self> {
+        Ok(Self(udp(addr)?))
+    }
+
+    fn new(socket: UdpSocket) -> io::Result<Self> {
+        Ok(Self(socket))
+    }
+
+    pub fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.0.local_addr()
+    }
+
+    pub async fn recv_from(&self, buf: &mut [u8]) -> io::Result<(usize, Exchange)> {
+        let (n, client) = self.0.recv_from(buf).await?;
+        Ok((n, Exchange { client }))
+    }
+
+    pub async fn reply(&self, data: &[u8], to: &Exchange) -> io::Result<()> {
+        self.0.send_to(data, to.client).await?;
+        Ok(())
+    }
+}
+
 
 #[cfg(test)]
 pub(crate) mod test_support {

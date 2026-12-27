@@ -1,5 +1,6 @@
 // Transport layer - shared infrastructure for protocol adapters.
 
+#[cfg(target_os = "linux")]
 mod egress;
 pub mod fingerprint;
 pub mod grpc;

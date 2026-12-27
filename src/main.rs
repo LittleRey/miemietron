@@ -29,9 +29,14 @@ mod proxy_group;
 mod resource;
 mod rules;
 mod sniffer;
+#[cfg(not(windows))]
 mod stack;
 mod store;
 mod transport;
+#[cfg(not(windows))]
+mod tun;
+#[cfg(windows)]
+#[path = "tun_windows.rs"]
 mod tun;
 
 use config::MiemieConfig;
