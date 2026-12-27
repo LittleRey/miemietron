@@ -331,7 +331,9 @@ pub async fn connect(addr: SocketAddr, opts: &ConnectOpts) -> Result<TcpStream> 
 
         match socket.connect(&addr.into()) {
             Ok(()) => {}
-            Err(e) if e.raw_os_error() == Some(libc::EINPROGRESS) => {}
+            // A non-blocking connect is "in progress" on Unix (EINPROGRESS) and
+            // on Winsock (WSAEWOULDBLOCK = 10035); anything else is a real error.
+            Err(e) if is_connect_in_progress(&e) => {}
             Err(e) => return Err(e),
         }
         let stream = TcpStream::from_std(socket.into())?;
@@ -344,6 +346,21 @@ pub async fn connect(addr: SocketAddr, opts: &ConnectOpts) -> Result<TcpStream> 
         }
     };
     dial.await.map_err(|e| anyhow!("dial tcp {addr}: {e}"))
+}
+
+/// Whether a non-blocking `connect` has merely started.
+///
+/// Unix reports EINPROGRESS; Winsock reports WSAEWOULDBLOCK (10035), which is
+/// not the same number as libc's Unix `EWOULDBLOCK`, so match it explicitly.
+fn is_connect_in_progress(e: &io::Error) -> bool {
+    if e.raw_os_error() == Some(libc::EINPROGRESS) {
+        return true;
+    }
+    #[cfg(windows)]
+    if e.raw_os_error() == Some(10035) {
+        return true;
+    }
+    false
 }
 
 /// Give an accepted connection the options it should have.

@@ -1,12 +1,11 @@
 name: Build fork binaries
 
 # Builds the Windows x64 and Android arm64 binaries from a commit that already
-# contains the portability patches. Runs after "Sync fork with upstream" (and
-# on demand). A plain push is also accepted, so a manual merge can be built.
+# contains the portability patches. Runs after "Sync fork with upstream"
+# completes (the sync workflow runs on every push to main and daily), and on
+# demand. Using workflow_run avoids a duplicate run from the push itself.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
   workflow_run:
     workflows: ["Sync fork with upstream"]
     types: [completed]
@@ -15,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: fork-build-${{ github.ref }}
+  group: fork-build
   cancel-in-progress: false
 
 jobs:
