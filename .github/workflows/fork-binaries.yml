@@ -1,0 +1,71 @@
+name: Fork binaries
+
+# Thin wrapper around the upstream build: produces Windows x64 and Android arm64
+# binaries from fork `main` as downloadable Actions artifacts. It calls the
+# upstream `.github/workflows/build.yml` (reusable) so the binaries are built
+# and smoke-tested exactly like upstream's own. Runs after "Sync fork with
+# upstream" completes, and on demand.
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Sync fork with upstream"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-binaries
+  cancel-in-progress: false
+
+jobs:
+  # Upstream's build.yml builds and smoke-tests four targets (linux x86_64,
+  # linux aarch64, android aarch64, windows x86_64). We call it as a whole —
+  # GitHub Actions cannot filter a reusable workflow's jobs — and then publish
+  # only the two artifacts this fork asks for. Artifacts of the reusable
+  # workflow are scoped to the caller's run, so they are visible here.
+  build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    uses: ./.github/workflows/build.yml
+
+  publish-windows-x64:
+    name: Publish windows-x86_64
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: miemietron-windows-x86_64
+      - name: Check
+        run: |
+          ls -l
+          file miemietron-windows-x86_64.exe
+          sha256sum -c miemietron-windows-x86_64.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: miemietron-windows-x64
+          path: |
+            miemietron-windows-x86_64.exe
+            miemietron-windows-x86_64.exe.sha256
+          if-no-files-found: error
+
+  publish-android-arm64:
+    name: Publish android-aarch64
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: miemietron-android-aarch64
+      - name: Check
+        run: |
+          ls -l
+          file miemietron-android-aarch64
+          sha256sum -c miemietron-android-aarch64.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: miemietron-android-arm64
+          path: |
+            miemietron-android-aarch64
+            miemietron-android-aarch64.sha256
+          if-no-files-found: error
